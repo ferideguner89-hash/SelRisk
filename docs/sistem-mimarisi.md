@@ -55,32 +55,122 @@ Algoritma yağış hızını `yağış miktarı × 60 / süre (dakika)` ile mm/s
 
 PostgreSQL veri dizini `/var/lib/postgresql/data`, Compose içindeki `postgres_data` adlı volume'a bağlanır. Varsayılan proje adıyla Docker'daki volume adı `selrisk_postgres_data` olur. Bölgeler, istasyonlar, ölçümler, risk değerlendirmeleri ve uyarılar PostgreSQL'de saklanır. Volume korunduğu sürece veriler konteyner durdurulduğunda ve yeniden oluşturulduğunda korunur. [Compose yapılandırması](../compose.yaml) · [Veritabanı modelleri](../backend/app/models.py) · [Proje README](../README.md)
 
-## 2. AWS EC2 için planlanan dağıtım
+## 2. AWS EC2 bulut dağıtımı
 
-**Durum.** AWS hesabı inceleme nedeniyle şu anda kullanılamıyor. Şekil 2, yereldeki Compose yapısının tek bir EC2 örneğine taşınması için hazırlanan dağıtım taslağıdır. EC2 kurulumu ve bulut erişimi henüz doğrulanmadı.
+SelRisk uygulaması 28 Kasım 2026 tarihinde AWS EC2
+sanal sunucusuna başarıyla dağıtılmıştır.
+
+### Bulut altyapısı
+
+| Özellik | Değer |
+| --- | --- |
+| Bulut sağlayıcısı | Amazon Web Services |
+| Hizmet | Amazon EC2 |
+| Bölge | eu-north-1 (Stockholm) |
+| Sunucu adı | selrisk-server |
+| Sunucu tipi | t3.small |
+| İşletim sistemi | Ubuntu 24.04.5 LTS |
+| İşlemci | 2 vCPU |
+| RAM | 1,9 GiB |
+| Dosya sistemi kapasitesi | 19 GiB |
+| Konteyner teknolojisi | Docker ve Docker Compose |
+| Erişim yöntemi | SSH tüneli |
+
+### Bulut mimarisi ve ağ topolojisi
 
 ```mermaid
 flowchart TD
-    CLIENT["Kullanıcı tarayıcısı<br/>React uygulaması"]
-    ACCESS["Planlanan web erişimi<br/>Giriş yapılandırması belirlenecek"]
+    CLIENT["Windows kullanıcı bilgisayarı<br/>Chrome - localhost:8081"]
+    SSH["SSH tüneli<br/>TCP 22"]
+    OSM["OpenStreetMap"]
 
-    subgraph EC2["AWS EC2 örneği · planlanan"]
-        subgraph CLOUD_COMPOSE["Docker Compose"]
-            WEB["frontend · Nginx<br/>Konteyner portu 8080"]
-            SERVER["backend · FastAPI<br/>Risk hesaplama · port 8000"]
-            POSTGRES[("db · PostgreSQL<br/>Port 5432")]
-            STORAGE[("postgres_data<br/>Kalıcı Docker volume")]
+    subgraph AWS["AWS - eu-north-1"]
+        subgraph EC2["EC2 t3.small - Ubuntu"]
+            HOST["127.0.0.1:8080"]
 
-            WEB <-->|"Varsayılan Docker ağı · HTTP"| SERVER
-            SERVER <-->|"İç veritabanı ağı · SQL"| POSTGRES
-            POSTGRES --- STORAGE
+            subgraph COMPOSE["Docker Compose"]
+                WEB["Frontend - Nginx<br/>TCP 8080"]
+                API["Backend - FastAPI<br/>TCP 8000"]
+                RISK["Risk hesaplama algoritması"]
+                DB[("PostgreSQL 17<br/>TCP 5432")]
+                VOL[("selrisk_postgres_data")]
+
+                WEB <-->|"selrisk_default - HTTP"| API
+                API <--> RISK
+                API <-->|"selrisk_database - SQL"| DB
+                DB --- VOL
+            end
+
+            HOST <--> WEB
         end
     end
 
-    CLIENT -.->|"Web erişimi · planlanan"| ACCESS
-    ACCESS -.->|"Nginx girişine yönlendirme · planlanan"| WEB
+    CLIENT <-->|"Yerel port 8081"| SSH
+    SSH <-->|"Şifreli SSH bağlantısı"| HOST
+    CLIENT <-->|"HTTPS"| OSM
 ```
 
-*Şekil 2. SelRisk için planlanan tek örnekli AWS EC2 dağıtımı. Kesikli oklar, yapılandırılması ve doğrulanması gereken kullanıcı erişim yolunu gösterir.*
+*Şekil 2. SelRisk uygulamasının AWS EC2 üzerinde
+gerçekleştirilen bulut dağıtımı ve ağ topolojisi.*
 
-Taslakta Nginx arayüzü sunar ve API isteklerini Docker ağı üzerinden FastAPI'ye iletir. FastAPI risk hesabını yürütür ve PostgreSQL'e iç ağ üzerinden bağlanır. PostgreSQL verilerinin EC2 sunucusundaki adlandırılmış Docker volume'da tutulması öngörülür. Mevcut Compose dosyasında web portu `127.0.0.1` adresine bağlı olduğu için EC2 dışından erişim, Nginx'e ulaşan bir giriş yapılandırması gerektirir. Harici adres, port, TLS ve güvenlik grubu kuralları planın uygulanması sırasında belirlenecektir. [Mevcut Compose yapılandırması](../compose.yaml) · [Nginx yapılandırması](../frontend/nginx.conf)
+### Sanallaştırma yaklaşımı
+
+Projede iki sanallaştırma katmanı kullanılmaktadır:
+
+- AWS EC2 ile sanal makine tabanlı altyapı.
+- Docker ile konteyner tabanlı işletim sistemi
+  seviyesinde sanallaştırma.
+
+Frontend, backend ve PostgreSQL ayrı konteynerlerde
+çalıştırılmaktadır. Servislerin başlatılması,
+bağımlılıkları, ağ bağlantıları ve kaynak sınırları
+Docker Compose ile yönetilmektedir.
+
+### Ağ güvenliği ve kullanıcı erişimi
+
+Frontend servisi EC2 sunucusunun 127.0.0.1:8080
+adresine bağlıdır. Backend ve PostgreSQL portları
+doğrudan dış ağa yayımlanmamaktadır.
+
+Kullanıcı bilgisayarından SSH yerel port yönlendirmesi
+kullanılarak uygulamaya erişilmektedir.
+
+Windows PowerShell üzerinden örnek bağlantı:
+
+```powershell
+ssh -i "$HOME\Downloads\sel-risk-key.pem" -N -L 8081:127.0.0.1:8080 ubuntu@EC2_PUBLIC_IP
+```
+
+EC2_PUBLIC_IP alanı sunucunun güncel genel IPv4
+adresiyle değiştirilmelidir.
+
+SSH bağlantısı açıkken uygulamaya
+http://localhost:8081 adresinden erişilebilir.
+
+Özel SSH anahtarı GitHub deposunda paylaşılmaz.
+
+### Kalıcı veri depolama
+
+PostgreSQL verileri EC2 sunucusunda bulunan
+selrisk_postgres_data adlı Docker volume içerisinde
+saklanmaktadır.
+
+Volume korunduğu sürece konteynerlerin durdurulması
+ve yeniden oluşturulması veri kaybına neden olmaz.
+
+### Dağıtımın doğrulanması
+
+- EC2 sunucusuna SSH bağlantısı sağlanmıştır.
+- Üç Docker konteyneri sağlıklı durumda çalıştırılmıştır.
+- Frontend ve backend HTTP erişimi doğrulanmıştır.
+- Tarayıcı üzerinden uygulamaya erişilmiştir.
+- Yeni ölçüm kaydedilmiş ve risk değerlendirmesi yapılmıştır.
+- Kaydedilen ölçüm istasyon envanterinde görüntülenmiştir.
+- HTTP performansı, hata oranı, CPU ve RAM tüketimi
+  ölçülmüştür.
+
+Ayrıntılı deneysel sonuçlar:
+[AWS performans ve işlevsellik testleri](aws-performans-testleri.md).
+
+Uygulama eğitim amaçlıdır. Gerçek zamanlı sel tahmini
+veya operasyonel erken uyarı hizmeti sunmaz.

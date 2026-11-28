@@ -111,3 +111,49 @@ Uyarı varsa güncel istasyon durumuna göre yanıttaki etkinlik bilgisini belir
 ## Doğrulama kapsamı
 
 Birim testleri eşiklere eşit değerleri, ölçüm süresine ve referans seviyesine göre normalleştirmeyi, özel eşikleri, çevrimdışı durumu ve güncellik sınırını kapsar. PostgreSQL kullanan API testleri ölçüm, değerlendirme ve uyarı kayıtlarını, yinelenen ölçümü, eski ölçümü ve gözlem zamanı sırasından farklı gelen kayıtları kontrol eder. [Birim testleri](../backend/tests/test_risk.py) · [API testleri](../backend/tests/test_api.py)
+## UML durum diyagramı
+
+İstasyonun güncel risk durumu; bağlantı durumu,
+son ölçümün güncelliği ve kayıtlı risk değerlendirmesine
+göre belirlenir.
+
+```mermaid
+stateDiagram-v2
+    state "Belirsiz" as Unknown
+    state "Düşük risk" as Low
+    state "Orta risk" as Medium
+    state "Yüksek risk" as High
+    state Decision <<choice>>
+
+    [*] --> Decision
+
+    Decision --> Unknown: Çevrimdışı veya güncel ölçüm yok
+    Decision --> Low: Güncel değerlendirme düşük
+    Decision --> Medium: Güncel değerlendirme orta
+    Decision --> High: Güncel değerlendirme yüksek
+
+    Unknown --> Decision: Durumu yeniden değerlendir
+    Low --> Decision: Durumu yeniden değerlendir
+    Medium --> Decision: Durumu yeniden değerlendir
+    High --> Decision: Durumu yeniden değerlendir
+```
+
+*Şekil 2. SelRisk istasyon risk durumlarının UML
+durum diyagramı.*
+
+### Durumların açıklaması
+
+| Durum | Açıklama |
+| --- | --- |
+| Belirsiz | İstasyon çevrimdışı veya geçerli güncel risk değerlendirmesi bulunmuyor. |
+| Düşük | Her iki gösterge de orta risk eşiklerinin altında. |
+| Orta | En az bir gösterge orta risk eşiğine ulaşıyor, yüksek risk eşiğine ulaşmıyor. |
+| Yüksek | En az bir gösterge yüksek risk eşiğine ulaşıyor. |
+
+Varsayılan ölçüm güncellik süresi 120 dakikadır.
+Orta ve yüksek riskli ölçümler için uyarı kaydı
+oluşturulur. Uyarının etkinliği güncel istasyon
+durumuna göre belirlenir.
+
+Diyagram, eğitim amaçlı risk sınıflandırma mantığını
+temsil etmektedir.
