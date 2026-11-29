@@ -1,30 +1,17 @@
 # SelRisk – Bulut Tabanlı Sel Riski İzleme Sistemi
 
-Kocaeli Üniversitesi Bilişim Sistemleri Mühendisliği Bölümü, TBL345 – Bulut Bilişimde Sanallaştırma Teknolojilerine Giriş dersi için geliştirilmiştir.
+Kocaeli Üniversitesi Bilişim Sistemleri Mühendisliği Bölümü, TBL345 – Bulut Bilişimde Sanallaştırma Teknolojilerine Giriş dersi kapsamında geliştirilmiştir.
 
-SelRisk, yağış ve su seviyesi ölçümlerinin web üzerinden izlenmesini, eşik tabanlı risk değerlendirmesi yapılmasını ve uyarıların PostgreSQL veri tabanında saklanmasını sağlar. Uygulama eğitim amaçlıdır; gerçek sel tahmini yapmaz ve resmi erken uyarı sistemi yerine kullanılamaz.
+SelRisk, yağış ve akarsu seviyesi ölçümlerinin merkezi bir web arayüzünde izlenmesini, eşik tabanlı risk değerlendirmelerinin yapılmasını ve uyarı kayıtlarının PostgreSQL veri tabanında saklanmasını sağlar. Projenin amacı, bu işlevleri bulut altyapısı ve sanallaştırma teknolojileriyle bütünleştirmektir.
+
+Sistem örnek ve elle girilen ölçümlerle çalışır; gerçek zamanlı sel tahmini veya resmî erken uyarı hizmeti sunmaz.
 
 ## Proje özellikleri
 
-- Genel izleme paneli, istasyon envanteri, harita, analiz grafikleri ve uyarılar
-- Yağış ve su seviyesi ölçümü ekleme, otomatik risk sınıflandırma
-- Düşük, orta, yüksek ve belirsiz risk durumları
-- Yerel simülasyon ve API · PostgreSQL veri modları
-- Docker Compose ile servis yönetimi ve kalıcı veri depolama
-
-## Uygulama ekran görüntüleri
-
-### Genel izleme paneli
-
-![SelRisk genel izleme paneli](docs/screenshots/dashboard.png)
-
-### İzleme istasyonları
-
-![SelRisk istasyon envanteri ve ölçüm kayıtları](docs/screenshots/stations.png)
-
-### Risk ve uyarılar
-
-![SelRisk risk ve uyarılar sayfası](docs/screenshots/warnings.png)
+- Genel izleme paneli, bölgesel risk haritası ve veri analizi grafikleri
+- İstasyon envanteri, bağlantı durumu ve yeni ölçüm kaydı
+- Yağış hızı ve su seviyesi oranına göre otomatik risk sınıflandırması (düşük, orta, yüksek, belirsiz)
+- Bölge, tarih ve risk seviyesine göre uyarı filtreleme
 
 ## Kullanılan teknolojiler
 
@@ -38,33 +25,53 @@ SelRisk, yağış ve su seviyesi ölçümlerinin web üzerinden izlenmesini, eş
 
 ## Bulut dağıtımı ve sistem mimarisi
 
-SelRisk, 28 Kasım 2026 tarihinde AWS EC2 üzerinde başarıyla çalıştırılmıştır. Uygulama ve veri tabanı aynı sanal makinede, üç ayrı Docker konteynerinde çalışmaktadır. EC2 sunucu sanallaştırmasını, Docker ise uygulama sanallaştırmasını sağlar.
+Uygulama ve veri tabanı 28 Kasım 2026 tarihinde AWS EC2 sanal makinesinde üç ayrı Docker konteyneri olarak çalıştırılmıştır. EC2 sunucu sanallaştırmasını, Docker ise uygulamaların birbirinden yalıtılmış ortamlarda çalışmasını sağlar.
 
 | Altyapı | Özellik |
 | --- | --- |
 | AWS bölgesi | eu-north-1 (Stockholm) |
-| EC2 örneği | t3.small – 2 vCPU, 1,9 GiB RAM (işletim sisteminde görülen) |
+| Sunucu | t3.small – 2 vCPU, 1,9 GiB RAM (işletim sisteminde görülen toplam) |
 | İşletim sistemi | Ubuntu 24.04.5 LTS |
-| Erişim | SSH tüneli |
 | Kalıcı depolama | `selrisk_postgres_data` Docker volume |
 
 ```mermaid
 flowchart LR
-    U["Tarayıcı"] <-->|"SSH tüneli"| N["Nginx / Frontend"]
-    subgraph EC2["AWS EC2 · Docker Compose"]
-        N <-->|"HTTP"| A["FastAPI / Risk algoritması"]
-        A <-->|"SQL"| D[("PostgreSQL")]
-        D --- V[("Docker volume")]
+    U["Tarayıcı · localhost:8081"] <--> T["SSH yerel port yönlendirmesi"]
+    subgraph EC2["AWS EC2 · Ubuntu"]
+        H["127.0.0.1:8080"]
+        subgraph C["Docker Compose"]
+            N["Nginx / Frontend"] <-->|"HTTP"| A["FastAPI / Risk algoritması"]
+            A <-->|"SQL"| D[("PostgreSQL")]
+            D --- V[("Docker volume")]
+        end
+        H <--> N
     end
+    T <-->|"SSH · TCP 22"| H
 ```
 
-Frontend, EC2 üzerinde `127.0.0.1:8080` adresine bağlıdır. Backend ve veri tabanı portları dış ağa yayımlanmaz. Uygulamaya SSH port yönlendirmesiyle erişilir. Ayrıntılar: [Sistem mimarisi ve ağ topolojisi](docs/sistem-mimarisi.md).
+Frontend yalnızca sunucunun yerel adresinde yayımlanır. Backend ve veri tabanı portları doğrudan dış ağa açılmaz. Bulut erişimi ve ağ yapılandırması için [sistem mimarisi](docs/sistem-mimarisi.md) dokümanına bakın.
+
+## Uygulama ekran görüntüleri
+
+AWS üzerinde API · PostgreSQL modunda alınmıştır.
+
+### Genel izleme paneli
+
+![SelRisk genel izleme paneli](docs/screenshots/dashboard.png)
+
+### İzleme istasyonları
+
+![SelRisk istasyon envanteri ve ölçüm kayıtları](docs/screenshots/stations.png)
+
+### Risk ve uyarılar
+
+![SelRisk risk ve uyarılar sayfası](docs/screenshots/warnings.png)
 
 ## Çalıştırma
 
-### Docker Compose ile yerel kurulum
+### Docker Compose
 
-Docker Engine veya Docker Desktop (Linux konteyner modu) gereklidir. Proje kök dizininde aşağıdaki komutları sırasıyla çalıştırın:
+Docker Engine veya Docker Desktop (Linux konteyner modu) ile proje kök dizininde aşağıdaki komutları sırasıyla çalıştırın:
 
 ```powershell
 docker compose config --quiet
@@ -78,9 +85,11 @@ docker compose ps
 - Uygulama: [http://127.0.0.1:8080](http://127.0.0.1:8080)
 - API belgeleri: [Swagger UI](http://127.0.0.1:8080/docs)
 
-Backend başlangıçta veri tabanı şemasını oluşturur/günceller ve örnek verileri yükler. Servisleri verileri koruyarak durdurmak için `docker compose stop` komutunu kullanın. 8080 portu doluysa başlatmadan önce PowerShell'de `$env:SELRISK_PORT = '8081'` ayarlanabilir.
+Backend başlangıçta Alembic ile veri tabanı şemasını günceller ve örnek verileri yükler. Servisleri verileri koruyarak durdurmak için `docker compose stop` kullanın.
 
-### Yalnızca frontend (simülasyon modu)
+8080 portu doluysa başlatmadan önce PowerShell'de `$env:SELRISK_PORT = '8081'` ayarlayın ve bağlantı adresini buna göre değiştirin.
+
+### Frontend geliştirme
 
 Node.js 20.19+ (20 serisi) veya 22.12+ ve npm gereklidir.
 
@@ -90,15 +99,17 @@ npm ci
 npm run dev
 ```
 
-Varsayılan adres: [http://localhost:5173](http://localhost:5173). OpenStreetMap harita katmanı için internet bağlantısı gerekir. Geliştirme ve API yapılandırması için [Backend kılavuzu](backend/README.md) bölümüne bakın. Frontend kontrolleri `npm run lint` ve `npm run build` ile çalıştırılabilir.
+Varsayılan adres: [http://localhost:5173](http://localhost:5173).
+
+Bu yöntem tek başına yerel simülasyon modunu başlatır. Harita katmanı için internet bağlantısı gerekir.
+
+API yapılandırması ve backend test komutları [Backend kılavuzunda](backend/README.md) açıklanmıştır. Frontend kontrolleri `npm run lint` ve `npm run build` ile yapılabilir.
 
 ## Testler ve deneysel sonuçlar
 
-### Yerel yazılım ve API testleri
+Yerel ortamda risk algoritması ve PostgreSQL entegrasyonunu kapsayan 16 yazılım testi başarıyla tamamlanmıştır. Ayrıca 90 ardışık GET isteğinin tamamı başarılı olmuş, birleşik p95 yanıt süresi 16,516 ms olarak ölçülmüştür.
 
-Önceki yerel testlerde 16 yazılım testi başarılı olmuştur. Örnek veri üzerinde 90 ardışık GET isteği başarılı olmuş, birleşik p95 gecikme 16,516 ms olarak ölçülmüştür. Ayrıntılar: [Yerel performans testleri](docs/yerel-performans-testleri.md).
-
-### AWS performans ve kaynak tüketimi
+### AWS HTTP performansı
 
 | Test | Ortalama yanıt süresi |
 | --- | ---: |
@@ -108,7 +119,9 @@ Varsayılan adres: [http://localhost:5173](http://localhost:5173). OpenStreetMap
 | Backend – tek istek | 8,879 ms |
 | Backend – 100 istek, eş zamanlılık 10 | 117,216 ms |
 
-| Diğer ölçümler | Sonuç |
+### Kaynak tüketimi ve işlevsellik
+
+| Ölçüm | Sonuç |
 | --- | ---: |
 | Durum kodu kaydedilen HTTP performans testlerinde hata oranı | %0 |
 | Normal durumda toplam konteyner RAM kullanımı | 98,844 MiB |
@@ -116,14 +129,18 @@ Varsayılan adres: [http://localhost:5173](http://localhost:5173). OpenStreetMap
 | Yük altında backend CPU kullanımı | %73,74 |
 | Ölçüm kaydetme ve risk değerlendirmesi | Başarılı |
 
-HTTP testleri EC2 sunucusu içinde yapılmıştır; internet ve SSH gecikmesi dahil değildir. CPU ve RAM değerleri anlık ölçümlerdir. Ayrıntılı yöntem, sonuçlar ve sınırlılıklar [AWS performans testleri](docs/aws-performans-testleri.md) dokümanında açıklanmıştır.
+HTTP testleri EC2 sunucusu içinde `/` ve `/api/v1/dashboard` uçlarında yapılmıştır; internet ve SSH gecikmesi dahil değildir. CPU ve RAM değerleri anlık ölçümlerdir.
 
-## Proje yapısı ve dokümantasyon
+Ayrıntılı test yöntemleri, değerlendirmeler ve sınırlılıklar ilgili test dokümanlarında açıklanmıştır.
+
+## Proje yapısı
 
 - `frontend/` – Web arayüzü ve Nginx yapılandırması
-- `backend/` – API, risk algoritması, veri tabanı modelleri, migration ve testler
-- `docs/` – Mimari, modelleme, literatür ve deneysel sonuçlar
+- `backend/` – API, risk algoritması, veri tabanı modelleri ve testler
 - `compose.yaml` – Konteyner, ağ, kaynak sınırları ve depolama yapılandırması
+- `docs/` – Teknik ve akademik dokümantasyon
+
+## Proje dokümantasyonu
 
 | Doküman | İçerik |
 | --- | --- |
@@ -136,4 +153,6 @@ HTTP testleri EC2 sunucusu içinde yapılmıştır; internet ve SSH gecikmesi da
 
 ## Lisans ve atıflar
 
-Panel ve uygulama yerleşimi [TailAdmin Free React](https://github.com/TailAdmin/free-react-tailwind-admin-dashboard/tree/486ed748b21e032a4432effeca4ef3684fa223d3) bileşenlerinden uyarlanmıştır. Telif bildirimi ve MIT lisansı [frontend/LICENSE-TailAdmin.md](frontend/LICENSE-TailAdmin.md) dosyasındadır. Harita Leaflet ile gösterilir; OpenStreetMap katkıcılarına atıf haritada yer alır.
+Panel ve uygulama yerleşimi [TailAdmin Free React](https://github.com/TailAdmin/free-react-tailwind-admin-dashboard/tree/486ed748b21e032a4432effeca4ef3684fa223d3) bileşenlerinden uyarlanmıştır. Telif bildirimi ve MIT lisansı [frontend/LICENSE-TailAdmin.md](frontend/LICENSE-TailAdmin.md) dosyasındadır.
+
+Harita Leaflet ile gösterilir; OpenStreetMap katkıcılarına atıf haritada yer alır.
